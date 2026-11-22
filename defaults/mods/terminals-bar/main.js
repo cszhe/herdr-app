@@ -92,6 +92,12 @@ function iconButton(id, icon, onClick) {
 }
 
 export default class TerminalsBar extends View {
+  init() {
+    // Drag to reorder: the tab pressed and the tab under the pointer.
+    this.pressed = null;
+    this.over = null;
+  }
+
   render() {
     const t = theme();
     const space = spaces().find((p) => p.active);
@@ -99,10 +105,11 @@ export default class TerminalsBar extends View {
     const all = panes();
     const w = win() ?? {};
 
-    const tab = (c) => {
+    const tab = (c, i) => {
       const p = lead(all, c.id);
       const where = folder(p?.cwd);
       return own(h_flex())
+        .relative()
         .id(`tm-${c.id}`)
         .flex_shrink(1)
         .w(260)
@@ -118,6 +125,23 @@ export default class TerminalsBar extends View {
         .text_size(13)
         .when(c.active, (el) => el.bg(C.tab).border_color(C.tabEdge))
         .when(!c.active, (el) => el.border_color("#00000000").hover((s) => s.bg(C.hover)))
+        // While dragging, the dragged tab dims and a line marks the side it lands on.
+        .when(this.pressed === i && this.over !== i, (el) => el.opacity(0.5))
+        .when(this.pressed !== null && this.over === i && this.pressed !== i, (el) => el.child(
+          div().absolute().top(4).bottom(4).w(2).rounded(1).bg(t.accent)
+            .when(this.pressed < i, (line) => line.right(-3))
+            .when(this.pressed > i, (line) => line.left(-3)),
+        ))
+        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.pressed = i; this.over = i; })
+        .on_mouse_move((_e, cx) => {
+          if (this.pressed !== null && this.over !== i) { this.over = i; cx.notify(); }
+        })
+        .on_mouse_up("left", (_e, cx) => {
+          const from = this.pressed;
+          this.pressed = null; this.over = null;
+          if (from !== null && from !== i) run("tab.move", { id: space.tabs[from].id, index: i + 1 });
+          cx.notify();
+        })
         .on_click(() => run("tab.select", { id: c.id }))
         .on_mouse_down("right", () =>
           openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }),
@@ -137,6 +161,8 @@ export default class TerminalsBar extends View {
       .size_full()
       .gap(8)
       .items_center()
+      // Releasing anywhere else in the bar cancels a drag.
+      .on_mouse_up("left", (_e, cx) => { if (this.pressed !== null) { this.pressed = null; this.over = null; cx.notify(); } })
       // macOS: the window buttons sit here (the layout's traffic_lights).
       .when(w.platform === "macos" && w.titlebar === "none" && !w.fullscreen, (el) => el.pl(72))
       .child(
